@@ -1,4 +1,4 @@
-# 周末有约 · 上海多人房间
+# 周末有约 · 上海多人周末出游系统
 
 [打开网站](https://sh-weekend-yue.unitedcatkin4.chatgpt.site/) · [下载在线版 HTML](https://sh-weekend-yue.unitedcatkin4.chatgpt.site/weekend.html) · [本次提交的 HTML](./weekend-room/周末有约_多人房间.html)
 
