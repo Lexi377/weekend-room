@@ -1,0 +1,5 @@
+# Keep source bytes identical to the bundled Worker and HTML on Windows.
+src/** -text
+worker/index.js -text
+*.html -text
+scripts/*.sh text eol=lf

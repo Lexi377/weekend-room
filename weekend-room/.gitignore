@@ -1,0 +1,16 @@
+dist/
+site.tar.gz
+.env
+.env.*
+.dev.vars*
+.openai/hosting.json
+*.key
+*.log
+*.db
+*.sqlite*
+cookies*.json
+__pycache__/
+node_modules/
+.DS_Store
+.local-state/
+.wrangler/

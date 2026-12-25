@@ -1,0 +1,55 @@
+// 离线测试，使用实际规划器和内存数据，不发请求，不访问房间数据库。
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const file=name=>fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8');
+const shared=file('shared'),providers=file('providers');
+const check=(b,msg,status=400)=>{if(!b)throw Object.assign(Error(msg),{status})};
+const clock=t=>/^\d\d:\d\d$/.test(t);
+const dist=(a,b)=>Math.hypot((a.lon-b.lon)*95.1,(a.lat-b.lat)*111.2);
+const source=[shared.slice(shared.indexOf('const normalName=')),providers.slice(providers.indexOf('const nearShanghai='),providers.indexOf('const seconds=')),file('meeting'),file('live-engine')].join('\n');
+const actual=new Function('clock','dist','clean','check',source+';return livePlans')(clock,dist,(s,n)=>String(s||'').slice(0,n),check);
+let called=0;
+const refine=new Function('livePlans','check',file('refine')+';return refinePlan')((...args)=>{called++;assert(called<=2);return actual(...args)},check);
+const venue=(name,category,price,lon,kind='activity',hours='10:00–23:00')=>({name,area:'江畔',category,price,kind,hours,lon,lat:31.20,rating:4.7,url:'https://example.test/'+encodeURIComponent(name),source:'amap'});
+const a=venue('甲陶艺','陶艺',110,121.400);
+const b=venue('乙号饭馆','本帮菜',160,121.418,'food','11:00-14:00、17:00-21:00');
+const c=venue('丙桌游','桌游',65,121.402);
+const alt=venue('丁号饭店','粤菜',80,121.401,'food','11:00-13:30、17:00-21:30');
+const h=venue('戊画展','展览',30,121.402,'activity','10:00–17:00');
+const g=venue('己书店','书店',10,121.403);
+const e=venue('庚海鲜餐厅','海鲜',10,121.401,'food');
+const f=venue('辛号美术馆','看展',20,121.401);
+const sold=venue('壬号餐厅','中餐厅',5,121.401,'food','08:00-13:00');
+const other=venue('癸号餐厅','中餐厅',15,121.403,'food');
+const prefs={from:'12:00',until:'22:30',wishes:'做手工、玩桌游、看展，也能逛书店。喜欢本帮菜或粤菜',budget:500,mode:'transit',pace:'normal',diet:'海鲜过敏'};
+const m={nick:'甲',id:'one',pref:prefs},r={search:{id:'fresh'},anchor:{lon:121.4,lat:31.20},meet:'13:00',date:'2026-12-20',area:'江畔',people:[m,{nick:'乙',id:'two',pref:{...prefs,wishes:'陶艺、桌游、电影'}}],live:[a,b,c,alt,h,g,e,f,sold,other],events:[],notes:[],plans:[]};
+function fixedPlan(rows,slots,room=r){
+ const names=rows.map(x=>x.name);
+ const opts={limit:1,required:names,requiredSlots:Object.fromEntries(names.map((n,i)=>[n,slots[i]])),minStops:names.length,maxStops:names.length};
+ const p=actual(room,rows,[],opts)[0];
+ assert(p,'构造实际规划器方案失败 '+names);
+ assert.deepEqual(p.stops.map(s=>s.name),names);assert.deepEqual(p.stops.map(s=>s.slot),slots);
+ return {...p,id:'p0'};
+}
+const plan=fixedPlan([a,b,c],['下午','晚餐','晚上']);
+r.plans=[plan,{id:'p1',stops:[f]},{id:'p2',stops:[other]}];
+
+const vm=require('node:vm');
+const ctx=vm.createContext({room:JSON.stringify(r)});
+vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../worker/index.js'),'utf8').replace(/^export\s+default\s+/m,'const exported='),ctx);
+const attempt=s=>vm.runInContext(s,ctx);
+attempt(`const game=JSON.parse(room);game.host='one';game.round=7;game.custom=[];game.phase='plans';game.people[0].key='owner';game.people[1].key='guest';game.search=null;
+game.people[0].ballot=['p0'];game.people[1].ballot=['p1'];
+const update={act:'refine',id:'p0',index:1,change:'request',words:'晚餐换成粤菜',round:7,pins:[0,2]};`);
+assert.throws(()=>attempt("mutate(game,update,'guest')"),e=>e.status===403);
+assert.throws(()=>attempt("mutate(game,{...update,round:5},'owner')"),e=>e.status===409);
+attempt("mutate(game,update,'owner')");
+assert.equal(attempt('game.round'),8);
+assert.equal(attempt('game.plans[0].stops[1].name'),alt.name);
+assert.equal(attempt('game.people[0].ballot'),undefined);
+assert.equal(attempt('game.people[1].ballot[0]'),'p1');
+assert.equal(attempt('game.plans[1].stops[0].name'),f.name);
+assert.equal(attempt('game.plans[2].stops[0].name'),other.name);
+assert.throws(()=>attempt("mutate(game,update,'owner')"),e=>e.status===409);
+const first=attempt("view(game,'one','UNIT',1).choices[0].point");
+assert.equal(first, a.name);
+console.log('PASS role, stale edit, targeted vote reset, other plans and first venue');
